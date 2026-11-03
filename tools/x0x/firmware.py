@@ -15,8 +15,7 @@ def load_json(path):
     return json.loads(Path(path).read_text(),parse_constant=reject_constant)
 
 DEVICES = {"dt": ("digitakt-mk1", ("core", "machine-pages")),
-           "dn": ("digitone-mk1", ("core-dn1", "machines-dn1")),
-           "dn2": ("digitone-mk2", ("core-dn2",))}
+           "dn": ("digitone-mk1", ("core-dn1", "machines-dn1"))}
 
 
 def verify_entry(entry, firmware_dir, sdk_revision):
@@ -45,7 +44,7 @@ def baseline():
         raise ValueError("Elekloader pin differs from the SDK used to verify the firmware baseline")
     cpu.clean_revision(ROOT/'vendor/elekloader')
     entries = {entry["device"]: entry for entry in manifest["entries"]}
-    if set(entries) != {value[0] for value in DEVICES.values()} or len(manifest["entries"]) != 3:
+    if set(entries) != {value[0] for value in DEVICES.values()} or len(manifest["entries"]) != 2:
         raise ValueError("expected exactly one latest firmware for each active device")
     return entries, actual
 

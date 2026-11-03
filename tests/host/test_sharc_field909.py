@@ -12,7 +12,7 @@ class Sharc909Tests(unittest.TestCase):
     def setUpClass(cls):
         cls.folder = tempfile.TemporaryDirectory(prefix='x0x-sharc909-')
         cls.receipt, cls.artifact = dsp.build(Path(cls.folder.name))
-        cls.model = model.load()
+        cls.model = model.load(model.LEGACY_PATH)
 
     @classmethod
     def tearDownClass(cls):

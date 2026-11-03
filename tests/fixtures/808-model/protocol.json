@@ -10,9 +10,7 @@
     "test": 143
   },
   "source": {
-    "instrument": "Roland TR-808 VST3",
-    "version": "1.1.4",
-    "build": "22074",
+    "instrument": "808 reference recordings",
     "global_quality": "unverified; preserve captured source profile",
     "note": {
       "channel": 10,

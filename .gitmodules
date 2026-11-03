@@ -1,6 +1,6 @@
 [submodule "vendor/elekloader"]
 	path = vendor/elekloader
-	url = https://github.com/irpina/elekloader
+	url = /Users/simonjohansson/src/elekloader-sdk-shared-harness
 [submodule "vendor/digiemu"]
 	path = vendor/digiemu
 	url = https://github.com/irpina/digiemu

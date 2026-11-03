@@ -167,7 +167,7 @@ def build(folder=OUT,combined=False):
 class Runner:
     BASE,OUTPUT,STATES=0x40000400,0x40048004,0x40040004
     SNAPSHOT,STACK,STOP=0x40049004,0x40050000,0x40060000
-    def __init__(self,image,guarded=True,words=WORDS,stack_bytes=168):
+    def __init__(self,image,guarded=True,words=WORDS,stack_bytes=296):
         harness=cpu.require_module('emu.harness','digiemu')
         from unicorn import UC_HOOK_CODE,UC_HOOK_MEM_WRITE,m68k_const
         self.machine=harness.Machine();self.machine.ensure(0x40000000)

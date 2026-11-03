@@ -38,7 +38,7 @@ def prefix_bound(p):
 
 
 def export():
-    m=field909.load();basis=field909.decode(m,'body').reshape(5,11,30)
+    m=field909.load();basis=field909.decode(m,'body').reshape(5,-1,30)
     controls=field909.decode(m,'control');onset_control=field909.decode(m,'onset_control').reshape(12,11,11)
     cp=np.einsum('sik,rk->sri',power_basis(16),controls)
     bp=power_basis(8);joint=np.einsum('sik,rkl,tjl->strij',bp,onset_control,bp)

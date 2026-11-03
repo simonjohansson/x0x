@@ -5,7 +5,7 @@ from . import field909
 
 
 def write_tables(add, floats):
-    model = field909.load()
+    model = field909.load(field909.LEGACY_PATH)
 
     def packed(name, values, row_width=None):
         values = np.asarray(values)

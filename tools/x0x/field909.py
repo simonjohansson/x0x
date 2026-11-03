@@ -6,7 +6,10 @@ from scipy.interpolate import BSpline
 
 ROOT=Path(__file__).resolve().parents[2]
 RATE,FRAMES=48000,96000
-MODEL_SHA='6ec82575d6355a44e16eba9b5724253295ef8322e4c342f1c4394c59abd450d2'
+MODEL_SHA='3796f6bd2fdb4110a58e4a4bf5fa1ed9ae03248fe9c398e4004e31b5451c14dc'
+# Harmonics 1..5: the model the SHARC (Digitone II) target was qualified with; DN2 is not ported to MODEL_SHA.
+LEGACY_PATH=ROOT/'models/909-h5.npz'
+LEGACY_SHA='6ec82575d6355a44e16eba9b5724253295ef8322e4c342f1c4394c59abd450d2'
 
 def coordinate(raw):
     value=np.asarray(raw,dtype=float)
@@ -25,12 +28,15 @@ def decode(model,name):return model[name+'_q'].astype(float)*model[name+'_scale'
 
 def load(path=None):
     source=Path(path or ROOT/'models/909.npz')
-    if path is None and hashlib.sha256(source.read_bytes()).hexdigest()!=MODEL_SHA:raise ValueError('Frozen 909 model hash mismatch')
+    pinned=MODEL_SHA if path is None else LEGACY_SHA if source==LEGACY_PATH else None
+    if pinned and hashlib.sha256(source.read_bytes()).hexdigest()!=pinned:raise ValueError('Frozen 909 model hash mismatch')
     with np.load(source,allow_pickle=False) as f:model={k:f[k] for k in f.files}
     required={'frequency','phase_poly','time_frames','time_poly_q','harmonics','body_q','body_scale','control_q','control_scale','onset_q','onset_scale','onset_control_q','onset_control_scale','onset_fade','onset_nodes'}
     if set(model)!=required or not all(np.isfinite(x).all() for x in model.values()):raise ValueError('Invalid 909 coefficient source')
     ranks=model['body_q'].shape[0];channels=1+2*len(model['harmonics']);times=len(model['time_frames'])+2
-    if (ranks!=5 or channels!=11 or times!=30 or model['body_q'].shape!=(5,330) or model['control_q'].shape!=(ranks,19)
+    # Harmonics 1..7 (current) or 1..5 (the SHARC target's legacy model), contiguous from 1.
+    if (ranks!=5 or model['harmonics'].tolist() not in ([1,2,3,4,5],[1,2,3,4,5,6,7]) or times!=30
+            or model['body_q'].shape!=(5,channels*30) or model['control_q'].shape!=(ranks,19)
             or model['onset_q'].shape!=(12,529) or model['onset_control_q'].shape!=(12,121)
             or model['time_poly_q'].shape!=(len(model['time_frames'])-1,3,4)
             or model['phase_poly'].shape!=(16,3,4) or np.any(np.diff(model['time_frames'].astype(float))<=0)

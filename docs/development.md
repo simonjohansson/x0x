@@ -1,14 +1,15 @@
 # Development and qualification
 
-Reference-driven 808 and 909 kick engines for Digitakt, Digitone and Digitone II.
-Both engines run in handwritten ColdFire and SHARC ASM. C handles native control
-frames and per-voice dispatch.
+Reference-driven 808 and 909 kick engines for Digitakt mk1 and Digitone mk1.
+The SDK alpha owns the screen and audio callbacks; `machines/sdk/machine.c`
+declares both controls and presentation and calls the handwritten ColdFire
+engines. SHARC models and qualification tools remain for research; Digitone II
+firmware support is removed in this local port.
 
 | Device | Stock OS | DSP | Saved machine ID |
 | --- | --- | --- | --- |
 | Digitakt mk1 | 1.54 | ColdFire ASM | 20 |
 | Digitone mk1 | 1.44 | ColdFire ASM | 20 |
-| Digitone II | 1.12 | SHARC ASM | 20 |
 
 MODEL selects 808 below native value 16384 and 909 at or above it. Selection
 latches on START. The 808 latches Tone/Decay; the 909 latches Tune/Attack/Decay.
@@ -16,10 +17,12 @@ Changes take effect on the next hit. Each callback writes 32 mono samples at
 48 kHz. Stock velocity, envelopes, filters, mixing and voice allocation belong
 to the SDK. Controls and user-visible limitations are in the [user guide](../README.md).
 
-On DN2, a new kick fades older kicks on its own track over 128 samples, then
-retires their synthesis. Other tracks remain independent and all sixteen native
-slots remain available. Preserving overlapping tails is tracked in
-[#95](https://github.com/simonjohansson/x0x/issues/95).
+The ColdFire engines use Clenshaw summation for their three (808) and five
+(909) harmonics, with one interpolated sine/cosine pair per sample. Envelopes
+still update every sample. The frozen coefficients, gain and phase evolution
+are unchanged; the changed carrier arithmetic is checked against the original
+waveform tolerance, rather than claimed to be bit-identical to the old engine.
+See [ColdFire optimization evidence](coldfire-performance.md).
 
 ## Build and test
 
@@ -47,37 +50,41 @@ With the stock images installed locally:
 ```sh
 mise run firmware:dt
 mise run firmware:dn
-mise run firmware:dn2
-mise run test:dt:mod
-mise run test:dn:mod
 ```
 
-Builds create `out/{dt,dn,dn2}/x0x.syx`, with build receipts, link maps and
+Builds create `out/{dt,dn}/x0x.syx`, with build receipts, link maps and
 `.elemod` dependencies alongside them. They verify both frozen model sources
 and generate target tables; capture archives are unnecessary for building.
 
-The DT/DN full-OS smokes select 808, 909 at both Attack endpoints, and 808 again
-through native panel controls. Each observed sample block and private state is
-checked against the independent integer oracle. Each isolated tail finishes
-before the next UI edit. These smokes do not establish rapid live editing,
-broad polyphony acceptance or physical-device behavior.
+The existing `test:dt:mod` and `test:dn:mod` helpers still target the former
+per-device machines and have not been ported to SDK alpha. They are not current
+acceptance evidence. The component tests exercise the real combined ColdFire
+dispatch, integer waveform/state agreement, control latching, invalid inputs,
+independent slots and ABI/EMAC preservation.
+
+The local SDK dependency is `934ad44`, configured from the filesystem at the
+user's request; it has not been published. A fresh clone cannot reproduce this
+branch until that dependency is made available and its URL restored.
 
 ## Frozen models and resources
 
 - [models/808.npz](../models/808.npz): quantized body field and shared Tone law.
   `tools/x0x/field808.py` is its fitter and host reference;
   `tools/x0x/tone_factor808.py` supplies Tone fitting and filtering.
-- [models/909.npz](../models/909.npz): phase, envelope and joint onset fields.
+- [models/909.npz](../models/909.npz): phase, envelope (DC and harmonics 1–7)
+  and joint onset fields.
   `tools/x0x/fit909.py` fits coefficients; `tools/x0x/field909.py` decodes them.
   [models/909.json](../models/909.json) binds the frozen coefficients to their
-  capture/partition hashes and records model measurements.
+  capture/partition hashes and records model measurements. The SHARC target
+  still uses the earlier harmonics 1–5 model,
+  [models/909-h5.npz](../models/909-h5.npz); it is not ported to the current one.
 
 SHARC has a 6,144-byte private code budget, 44,396 initialized table bytes and
 512 bytes per voice. Tables and sixteen allocated states use 52,592 of the
 56,320 private data bytes inside the pinned 64 KiB SDK owner. ColdFire uses
-125,700 table bytes and a shared 1,412-byte tagged voice state. Read actual code
+128,100 table bytes and a shared 1,412-byte tagged voice state. Read actual code
 size, linked layout and tool/source identities from a freshly generated
-`out/{dt,dn,dn2}/build.json`. Host C references are never linked into firmware.
+`out/{dt,dn}/build.json`. Host C references are never linked into firmware.
 
 ## Reproduce fitting and source comparisons
 
@@ -120,9 +127,14 @@ fresh-source, listening or physical-device acceptance.
 
 Combined-engine qualification is tracked in
 [#94](https://github.com/simonjohansson/x0x/issues/94) and parent
-[#82](https://github.com/simonjohansson/x0x/issues/82). Physical ColdFire,
-independent fresh-source and listening acceptance remain open; broader emulator
-acceptance is tracked in [#20](https://github.com/simonjohansson/x0x/issues/20).
-Conditional TONE/TUNE labels, hiding ATTACK for 808 and a two-position MODEL
-selector are tracked in [Elekloader #109](https://github.com/simonjohansson/elekloader/issues/109).
+[#82](https://github.com/simonjohansson/x0x/issues/82). Bounded single-track
+Digitakt timing with FAST AUDIO off is recorded in
+[ColdFire optimization evidence](coldfire-performance.md). Recorded device
+audio, independent fresh-source and listening acceptance remain open;
+Digitone hardware has not been qualified here. Broader emulator acceptance is
+tracked in [#20](https://github.com/simonjohansson/x0x/issues/20).
+The SDK presentation callback implements conditional TONE/TUNE labels,
+ATTACK visibility and 808/909 glyphs. MODEL still uses the native numeric range
+with the split at 64; a two-position selector remains separate work in
+[Elekloader #109](https://github.com/simonjohansson/elekloader/issues/109).
 DN2 diagnostic work follows the [remote-control runbook](dn2-remote-control.md).

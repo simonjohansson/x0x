@@ -48,6 +48,7 @@ static void prepare(int32_t *s,unsigned tune,unsigned decay,unsigned attack) {
     s[31]=horner(cf9_phase+12*j,u);s[5]=horner(cf9_phase+12*j+4,u);
     s[6]=(int32_t)(((uint32_t)s[5]<<4)+(uint32_t)s[31]);
     s[4]=(horner(cf9_phase+12*j+8,u)+128)>>8;
+    s[184]=-1;s[185]=0;
     s[0]=s[1]=s[2]=s[29]=0;s[3]=INT32_MAX;s[7]=-1;s[61]=2;
     s[52]=cell(coordinate(tune),3,s+48);s[53]=cell(coordinate(attack),3,s+49);
     for(int r=0;r<12;++r) {
@@ -58,17 +59,29 @@ static void prepare(int32_t *s,unsigned tune,unsigned decay,unsigned attack) {
     s[51]=cell(coordinate(decay),4,s+50);
     for(int r=0;r<5;++r)s[8+r]=horner(cf9_control+20*s[51]+4*r,s[50]);
 }
-static void cache(int32_t *s) {
-    int j=0;while(s[0]>=cf9_frames[j+1])++j;
-    s[7]=j;s[28]=cf9_frames[j];s[29]=cf9_frames[j+1];s[30]=cf9_inverse[j];
-    for(int c=0;c<11;++c) {
+static void cache_channels(int32_t *s,int j,int first,int end,int32_t *out) {
+    for(int c=first;c<end;++c) {
         for(int k=0;k<4;++k)s[37+k]=dot(cf9_body+5*(c*30+j+k),s+8,5);
         int32_t diff[3];for(int k=0;k<3;++k)diff[k]=checked((int64_t)s[37+k]-s[40]);
         for(int k=0;k<4;++k) {
             int32_t p=checked((int64_t)dot(cf9_time+j*12+3*k,diff,3)*8);
-            s[64+4*c+k]=k==3?checked((int64_t)p+s[40]):p;
+            out[4*c+k]=k==3?checked((int64_t)p+s[40]):p;
         }
     }
+}
+static void cache(int32_t *s) {
+    int j=0;while(s[0]>=cf9_frames[j+1])++j;
+    s[7]=j;s[28]=cf9_frames[j];s[29]=cf9_frames[j+1];s[30]=cf9_inverse[j];
+    if(s[184]==j && s[185]==15)memcpy(s+64,s+124,60*sizeof(int32_t));
+    else cache_channels(s,j,0,15,s+64);
+}
+static void prefetch(int32_t *s) {
+    if(s[0]>=96000)return;
+    int j=s[7]<1?1:s[7]+1;
+    if(j>=27 || s[0]+96<cf9_frames[j])return;
+    if(s[184]!=j) {s[184]=j;s[185]=0;}
+    int first=s[185],end=first+(first?6:3);if(end>15)end=15;
+    if(first<15) {cache_channels(s,j,first,end,s+124);s[185]=end;}
 }
 static int32_t onset(int32_t *s) {
     int n=s[0],u=0;if(n>=320) {u=((n-320)&3)<<29;n=320+((n-320)>>2);}
@@ -81,6 +94,7 @@ void cf9_reference(int32_t *s,int32_t *out,uint32_t start,uint32_t tune,uint32_t
     if(!s || start>1 || tune>32512 || decay>32512 || attack>32512) {memset(out,0,128);return;}
     if(start)prepare(s,tune,decay,attack);
     if(s[61]!=2) {memset(out,0,128);return;}
+    prefetch(s);
     for(int i=0;i<32;++i) {
         if(s[0]>=96000) {out[i]=0;continue;}
         int32_t body=0;
@@ -90,10 +104,14 @@ void cf9_reference(int32_t *s,int32_t *out,uint32_t start,uint32_t tune,uint32_t
             s[31]=(int32_t)phase;
             int32_t u=(int32_t)((uint32_t)(s[0]-s[28])*(uint32_t)s[30]);
             body=horner(s+64,u);
-            for(unsigned h=1;h<=5;++h) {
-                body=checked((int64_t)body+mul(horner(s+64+4*(2*h-1),u),sine(h*phase)));
-                body=checked((int64_t)body+mul(horner(s+64+8*h,u),sine(h*phase+0x40000000u)));
+            /* Clenshaw: sum A_h sin(h phase) = b1 sin(phase), sum B_h cos(h phase) = d1 cos(phase) - d2. */
+            int32_t sn=sine(phase),cs=sine(phase+0x40000000u),b1=0,b2=0,d1=0,d2=0;
+            for(unsigned h=7;h>=1;--h) {
+                int32_t b=checked((int64_t)horner(s+64+4*(2*h-1),u)+checked((int64_t)mul(cs,b1)*2)-b2);
+                int32_t d=checked((int64_t)horner(s+64+8*h,u)+checked((int64_t)mul(cs,d1)*2)-d2);
+                b2=b1;b1=b;d2=d1;d1=d;
             }
+            body=checked((int64_t)body+mul(b1,sn)+mul(d1,cs)-d2);
             body=checked((int64_t)body*2);
         }
         s[35]=body;

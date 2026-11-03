@@ -22,10 +22,14 @@ def input_hashes():
     return cpu.source_hashes()
 
 
+def model_sha(target):
+    return field909.LEGACY_SHA if target=='sharc' else field909.MODEL_SHA
+
+
 def load_report(target):
     report = load_json(OUT/target/'report.json')
     if (report['status'] != 'passed' or report['target'] != target
-            or report['model_sha256'] != field909.MODEL_SHA
+            or report['model_sha256'] != model_sha(target)
             or (report['test_settings'], report['test_events']) != (721, 724)):
         raise ValueError('Both complete matching ASM qualifications are required')
     if report.get('inputs_sha256') != input_hashes():
@@ -62,9 +66,9 @@ def plots(folder,corners):
         for j,(limit,step) in enumerate(((96000,8),(960,1),(1152,1))):
             ax=axes[i,j];t=np.arange(0,limit,step)/48
             if j<2:
-                ax.plot(t,reference[:limit:step],color='#202b38',linewidth=.8,label='VST recording')
+                ax.plot(t,reference[:limit:step],color='#202b38',linewidth=.8,label='Reference recording')
                 ax.plot(t,prediction[:limit:step],color='#008b91',linewidth=.8,alpha=.85,label='Executed ASM / 4')
-            else:ax.plot(t,(prediction-reference)[:limit:step],color='#b55d15',linewidth=.8,label='Prediction minus VST')
+            else:ax.plot(t,(prediction-reference)[:limit:step],color='#b55d15',linewidth=.8,label='Prediction minus reference')
             ax.grid(alpha=.2);ax.set_xlabel('Milliseconds after MIDI trigger')
             if j==0:ax.set_ylabel(f'Tune {settings[0]}, Attack {settings[1]}, Decay {settings[2]}\nSource full scale')
             if i==0:ax.legend(fontsize=8)
@@ -81,7 +85,7 @@ def qualify(target):
                       project_dirty=cpu.command(['git', 'status', '--porcelain'], cwd=cpu.ROOT),
                       dependencies={name: cpu.clean_revision(cpu.ROOT/'vendor'/name)
                                     for name in ('digiemu', 'digikit', 'elekloader')})
-    model=field909.load();events=fit909.load_events();raw=fit909.raw_audio()
+    model=field909.load(field909.LEGACY_PATH if target=='sharc' else None);events=fit909.load_events();raw=fit909.raw_audio()
     interaction={tuple(e[k+'_cc'] for k in ('tune','attack','decay')):e for e in events if e['split']=='interaction'}
     corner_keys=[(t,a,d) for t in (0,127) for a in (0,127) for d in (0,127)]
     groups={}
@@ -138,7 +142,7 @@ def qualify(target):
                 log.flush();print(target,'renders',number+1,'of',len(cases),'test events',test_count,'max port DSP FS',maximum_port,'seconds',round(time.monotonic()-started,1),flush=True)
     plots(folder,corners)
     selected=[r for r in rows if r['partition']=='test']
-    report=dict(status='passed',scope='Isolated actual-instruction ASM renders; no physical-device or perceptual acceptance',target=target,model_sha256=field909.MODEL_SHA,capture_sha256='ad05ef41060e4477dd5bb8fddcfe9de4c106576f448800b29f0693b86fc667ba',build=receipt,renders=len(cases),test_settings=len(groups),test_events=len(selected),maximum_port_dsp_fs=maximum_port,gain_to_capture=.25,alignment_samples=0,rendered_wav=str(wavpath),rendered_wav_sha256=hashlib.sha256(wavpath.read_bytes()).hexdigest(),rows=rows)
+    report=dict(status='passed',scope='Isolated actual-instruction ASM renders; no physical-device or perceptual acceptance',target=target,model_sha256=model_sha(target),capture_sha256='ad05ef41060e4477dd5bb8fddcfe9de4c106576f448800b29f0693b86fc667ba',build=receipt,renders=len(cases),test_settings=len(groups),test_events=len(selected),maximum_port_dsp_fs=maximum_port,gain_to_capture=.25,alignment_samples=0,rendered_wav=str(wavpath),rendered_wav_sha256=hashlib.sha256(wavpath.read_bytes()).hexdigest(),rows=rows)
     for metric in ('l2','after10ms_l2','max_fs','level_db','peak_db','t99_delta_ms'):
         report[metric]=dict(zip(('min','median','p95','max'),map(float,np.quantile([r[metric] for r in selected],[0,.5,.95,1]))))
     if input_hashes() != inputs:
@@ -147,7 +151,7 @@ def qualify(target):
                   corners_png_sha256=hashlib.sha256((folder/'corners.png').read_bytes()).hexdigest())
     (folder/'report.json').write_text(json.dumps(report,indent=2,allow_nan=False)+'\n')
     png=base64.b64encode((folder/'corners.png').read_bytes()).decode()
-    (folder/'report.html').write_text('<!doctype html><html><meta charset="utf-8"><title>909 '+target+' ASM</title><style>body{font:17px system-ui;max-width:1400px;margin:40px auto;padding:0 20px;line-height:1.5}img{width:100%}pre{white-space:pre-wrap}</style><h1>909 '+target+' ASM versus VST</h1><p>Every frozen test setting is rendered through the assembled instructions. The VST recordings are unchanged. DSP output is divided by four to match the capture gain, with no per-hit gain fit or sample alignment. This is a waveform comparison, not listening or physical-device acceptance.</p><pre>'+json.dumps({k:v for k,v in report.items() if k not in ('rows','build')},indent=2)+'</pre><img alt="VST and actual ASM at eight corners" src="data:image/png;base64,'+png+'"><p><a href="report.json">Complete numerical receipt</a></p></html>')
+    (folder/'report.html').write_text('<!doctype html><html><meta charset="utf-8"><title>909 '+target+' ASM</title><style>body{font:17px system-ui;max-width:1400px;margin:40px auto;padding:0 20px;line-height:1.5}img{width:100%}pre{white-space:pre-wrap}</style><h1>909 '+target+' ASM versus reference recordings</h1><p>Every frozen test setting is rendered through the assembled instructions. The reference recordings are unchanged. DSP output is divided by four to match the capture gain, with no per-hit gain fit or sample alignment. This is a waveform comparison, not listening or physical-device acceptance.</p><pre>'+json.dumps({k:v for k,v in report.items() if k not in ('rows','build')},indent=2)+'</pre><img alt="Reference recordings and actual ASM at eight corners" src="data:image/png;base64,'+png+'"><p><a href="report.json">Complete numerical receipt</a></p></html>')
     with tempfile.NamedTemporaryFile(dir=destination, suffix='.json', delete=False) as pending:
         pending.write((folder/'report.json').read_bytes())
     Path(pending.name).replace(destination/'report.json')

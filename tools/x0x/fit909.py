@@ -15,7 +15,7 @@ RATE=48000;FRAMES=96000
 TIME=np.array([.004,.006,.009,.014,.022,.035,.05,.058,.060,.062,.064,.066,.070,.075,.080,.09,.105,.125,.15,.18,.22,.26,.32,.4,.55,.8,1.2,2.])
 PHASE_BREAKS=np.linspace(0,1,6)
 CONTROL_BREAKS=np.linspace(0,1,17)
-HARMONICS=(1,2,3,4,5)
+HARMONICS=(1,2,3,4,5,6,7)
 NCHANNEL=1+2*len(HARMONICS)
 
 def coord(cc):
@@ -198,7 +198,7 @@ def freeze(m):
         maximum=(1<<(bits-1))-1;scale=(np.max(abs(values),axis=1)/maximum).astype('float32');scale[scale==0]=1
         result[name+'_q']=np.clip(np.rint(values/scale[:,None]),-maximum,maximum).astype('int'+str(bits));result[name+'_scale']=scale
     
-    basis=m['basis'].copy().reshape(5,11,-1);basis[:,:,0]=0 # This unused basis has support entirely before the body crossfade.
+    basis=m['basis'].copy().reshape(5,NCHANNEL,-1);basis[:,:,0]=0 # This unused basis has support entirely before the body crossfade.
     rows('body',basis.reshape(5,-1),16);rows('control',m['control'],16)
     rows('onset',m['onset_basis'],8);rows('onset_control',m['onset_control'],16)
     frames=result['time_frames'].astype(float);knots=np.r_[np.repeat(frames[0],4),frames[1:-1],np.repeat(frames[-1],4)]

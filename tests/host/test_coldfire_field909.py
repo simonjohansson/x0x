@@ -46,7 +46,8 @@ class ColdFire909Tests(unittest.TestCase):
             self.assertEqual(runner.call(*controls,start=True),[0]*32)
             self.assertEqual(before,bytes(runner.uc.mem_read(runner.STATES,1408)))
         self.assertEqual(runner.call(12345,23001,17001,start=True),other.call(12345,23001,17001,start=True))
-        self.assertLess(runner.maximum_instructions,40000)
+        # Work bound, not device cycles: harmonics 1..7 measured 16,477 at the worst callback.
+        self.assertLess(runner.maximum_instructions,17500)
         runner.check_tables()
 
     def test_continuous_fixed_point_horner_ranges_and_data_size(self):

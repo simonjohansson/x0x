@@ -1,6 +1,6 @@
 # x0x
 
-808 and 909 kick machines for Digitakt, Digitone and Digitone II.
+808 and 909 kick machines for Digitakt and Digitone.
 Select a model, shape the kick, and use your device's normal sequencer, filters,
 AMP controls and effects.
 
@@ -10,9 +10,8 @@ AMP controls and effects.
 | --- | --- |
 | Digitakt mk1 | 1.54 |
 | Digitone mk1 | 1.44 |
-| Digitone II | 1.12 |
 
-Use the build for your exact device and OS. Digitakt II is not supported.
+Use the build for your exact device and OS. Digitakt II and Digitone II are not supported.
 
 ## Install
 
@@ -24,7 +23,6 @@ image from your own stock OS download. The resulting files are:
 | --- | --- |
 | Digitakt mk1 | `out/dt/x0x.syx` |
 | Digitone mk1 | `out/dn/x0x.syx` |
-| Digitone II | `out/dn2/x0x.syx` |
 
 Back up your projects and sounds. Follow your device's OS-upgrade procedure,
 send the matching image with Elektron Transfer or `elektroid-cli`, and confirm
@@ -34,19 +32,19 @@ the upgrade on the device. Wait for the upgrade and restart to finish.
 
 1. Select the track you want to use.
 2. Open its machine selector and choose **X0X KICKS**. On Digitakt, use
-   **FUNC + SRC**. On Digitone II, use **FUNC + SYN**. On Digitone mk1, hold
+   **FUNC + SRC**. On Digitone mk1, hold
    the track key, open **MACHINES**, then select X0X.
-3. Open **SRC** on Digitakt, **SYN2** on Digitone mk1, or **SYN** on Digitone II.
+3. Open **SRC** on Digitakt, or **SYN2** on Digitone mk1.
 4. Set **MODEL** to **0** for 808 or **127** for 909, then trigger a note or
    place a trig in the sequencer.
 5. Adjust the controls below. Changes take effect on the next hit.
 
 | Knob | Label | What it does |
 | --- | --- | --- |
-| A | TNTUN | 808: Tone, from darker to brighter. 909: Tune, shaping the pitch sweep. |
+| A | TONE / TUNE | 808: Tone, from darker to brighter. 909: Tune, shaping the pitch sweep. |
 | B | DECAY | Adjusts the kick's decay. |
-| C | ATTK | Shapes the 909 attack. Has no effect on 808. |
-| F | MODEL | Selects 808 at values below 64 and 909 at 64 or above. Use 0/127 for clear selection. |
+| C | ATTK | Shapes the 909 attack. Hidden for 808. |
+| F | MODEL | Selects 808 at values below 64 and 909 at 64 or above; its graphic shows 808 or 909. |
 
 Tone/Tune, Decay and Attack start at 64. Use the native AMP/track volume for
 level. AMP envelopes and note length can shorten the sound; check those settings
@@ -54,13 +52,8 @@ if a long kick gets cut off.
 
 ## Current limitations
 
-- On Digitone II, a new kick fades out the previous kick on the same track
-  over about 2.7 ms. Other tracks stay independent. Overlapping tails are
-  [planned separately](https://github.com/simonjohansson/x0x/issues/95).
-- The controls currently use the shared TNTUN label and a numeric MODEL
-  selector. ATTACK remains visible for 808 even though it has no effect.
-- Older Digitakt/Digitone sounds saved with the former X0X registration must
-  have X0X selected again and be saved. There is no automatic migration.
+- Older Digitakt/Digitone sounds saved with an earlier X0X build, including
+  builds before the SDK alpha port, must have X0X selected again and be saved. There is no automatic migration.
 - Broader sound-fidelity acceptance and physical Digitakt/Digitone qualification
   remain in progress. See [current qualification](https://github.com/simonjohansson/x0x/issues/94)
   for tested builds and workloads.

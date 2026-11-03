@@ -1,13 +1,19 @@
 /* Frozen 808 field: Q26 envelopes/state, Q31 carrier/Tone, 64-bit phase.
  * Private C ABI: field(state[352], output[32], START, Tone, Decay, MODEL).
  * Controls latch on START; MODEL=909 is silent in this private 808 entry.
- * Frame: callee registers 0..43, EMAC 44..75, private scratch 76..127.
+ * Frame: callee registers 0..43, EMAC 44..75, private scratch 76..151, per-block envelope metadata 152..251.
  */
+/* d0 = d0*d1, fractional and rounded as x0x_cf_mul; ACC0 is zero between products. */
+.macro FMUL
+    mac.l %d0,%d1,%acc0
+    movclr.l %acc0,%d0
+    moveq #0,%d2
+.endm
 .text
 .globl x0x_field808
 .type x0x_field808,@function
 x0x_field808:
-    lea -128(%sp),%sp
+    lea -256(%sp),%sp
     movem.l %d2-%d7/%a2-%a6,(%sp)
     movea.l %sp,%a6
     move.l %macsr,%d0
@@ -30,25 +36,30 @@ x0x_field808:
     move.l %d0,68(%a6)
     move.l #0xb0,%d0
     move.l %d0,%macsr
-    movea.l 136(%a6),%a5
+    moveq #0,%d0
+    move.l %d0,%acc0
+    move.l %d0,%acc1
+    move.l %d0,%acc2
+    move.l %d0,%acc3
+    movea.l 264(%a6),%a5
     move.l %a5,%d0
     beq .Lfinish
-    movea.l 132(%a6),%a4
+    movea.l 260(%a6),%a4
     move.l %a4,%d0
     beq .Lsilent
-    move.l 140(%a6),%d0
+    move.l 268(%a6),%d0
     cmpi.l #1,%d0
     bhi .Lsilent
-    move.l 144(%a6),%d0
+    move.l 272(%a6),%d0
     cmpi.l #32512,%d0
     bhi .Lsilent
-    move.l 148(%a6),%d0
+    move.l 276(%a6),%d0
     cmpi.l #32512,%d0
     bhi .Lsilent
-    move.l 152(%a6),%d0
+    move.l 280(%a6),%d0
     cmpi.l #32512,%d0
     bhi .Lsilent
-    tst.l 140(%a6)
+    tst.l 268(%a6)
     beq .Lcontinued
     cmpi.l #16384,%d0
     blo .Lstart808
@@ -61,6 +72,33 @@ x0x_field808:
     moveq #1,%d0
     cmp.l 24(%a4),%d0
     bne .Lsilent
+    clr.l 152(%a6)
+    clr.l 172(%a6)
+    clr.l 192(%a6)
+    clr.l 212(%a6)
+    clr.l 232(%a6)
+    /* Fifty coefficients a block stay ahead of the onset and finish before the body. */
+    move.l (%a4),%d0
+    cmpi.l #192,%d0
+    bge .Lcoefficients_ready
+    lsr.l #5,%d0
+    moveq #50,%d1
+    mulu.l %d1,%d0
+    move.l %d0,%d1
+    lsl.l #2,%d1
+    lea 208(%a4),%a3
+    adda.l %d1,%a3
+    lsl.l #5,%d0
+    lea cf_body,%a2
+    adda.l %d0,%a2
+    moveq #50,%d7
+    bsr .Lcombine
+.Lcoefficients_ready:
+    move.l (%a4),%d0
+    subi.l #960,%d0
+    move.l #4473924,%d1
+    mulu.l %d1,%d0
+    move.l %d0,124(%a6)
     moveq #32,%d0
     move.l %d0,76(%a6)
 .Lsample:
@@ -79,35 +117,74 @@ x0x_field808:
     move.l (%a4),%d1
     cmpi.l #960,%d1
     blt .Lblend
-    moveq #1,%d0
+    /* The quadrature lookup shares its interpolation coordinate with sine. */
+    move.l 4(%a4),%d0
+    move.l %d0,%d2
+    moveq #21,%d1
+    lsr.l %d1,%d0
+    lsl.l #2,%d0
+    lea cf_sine,%a0
+    move.l (%a0,%d0.l),%d4
+    move.l 4(%a0,%d0.l),%d5
+    sub.l %d4,%d5
+    addi.l #2048,%d0
+    andi.l #8191,%d0
+    move.l (%a0,%d0.l),%d6
+    move.l 4(%a0,%d0.l),%d7
+    sub.l %d6,%d7
+    andi.l #0x1fffff,%d2
+    lsl.l #8,%d2
+    lsl.l #2,%d2
+    mac.l %d5,%d2,%acc0
+    mac.l %d7,%d2,%acc1
+    movclr.l %acc0,%d0
+    movclr.l %acc1,%d1
+    add.l %d4,%d0
+    add.l %d6,%d1
+    move.l %d0,128(%a6)
+    move.l %d1,132(%a6)
+    moveq #3,%d0
+    bsr .Lenvelope
+    move.l %d0,136(%a6)
+    move.l %d1,144(%a6)
+    clr.l 140(%a6)
+    clr.l 148(%a6)
+    moveq #2,%d0
     move.l %d0,88(%a6)
 .Lharmonic:
+    move.l 132(%a6),%d3
+    move.l 136(%a6),%d0
+    move.l 144(%a6),%d1
+    mac.l %d3,%d0,%acc2
+    mac.l %d3,%d1,%acc3
     move.l 88(%a6),%d0
     bsr .Lenvelope
-    move.l %d0,92(%a6)
-    move.l %d1,96(%a6)
-    move.l 88(%a6),%d0
-    move.l 4(%a4),%d1
-    mulu.l %d1,%d0
-    bsr .Lsine
-    move.l %d0,%d1
-    move.l 92(%a6),%d0
-    bsr .Lmul
-    move.l %d0,124(%a6)
-    move.l 88(%a6),%d0
-    move.l 4(%a4),%d1
-    mulu.l %d1,%d0
-    addi.l #0x40000000,%d0
-    bsr .Lsine
-    move.l %d0,%d1
-    move.l 96(%a6),%d0
-    bsr .Lmul
-    add.l 124(%a6),%d0
-    add.l %d0,84(%a6)
-    addq.l #1,88(%a6)
-    move.l 88(%a6),%d1
-    cmpi.l #4,%d1
-    blt .Lharmonic
+    move.l %d1,%d4
+    movclr.l %acc2,%d2
+    add.l %d2,%d2
+    add.l %d2,%d0
+    sub.l 140(%a6),%d0
+    move.l 136(%a6),140(%a6)
+    move.l %d0,136(%a6)
+    movclr.l %acc3,%d2
+    add.l %d2,%d2
+    add.l %d2,%d4
+    sub.l 148(%a6),%d4
+    move.l 144(%a6),148(%a6)
+    move.l %d4,144(%a6)
+    subq.l #1,88(%a6)
+    bne .Lharmonic
+    move.l 136(%a6),%d0
+    move.l 128(%a6),%d1
+    mac.l %d0,%d1,%acc2
+    move.l 144(%a6),%d0
+    move.l 132(%a6),%d1
+    mac.l %d0,%d1,%acc3
+    movclr.l %acc2,%d0
+    movclr.l %acc3,%d1
+    add.l %d1,%d0
+    sub.l 148(%a6),%d0
+    move.l %d0,84(%a6)
     moveq #4,%d0
     bsr .Lenvelope
     add.l %d0,84(%a6)
@@ -120,38 +197,35 @@ x0x_field808:
     move.l (%a4),%d1
     cmpi.l #1440,%d1
     bge .Ltone
-    move.l (%a4),%d6
-    subi.l #960,%d6
-    move.l #4473924,%d0
-    mulu.l %d0,%d6
+    move.l 124(%a6),%d6
     move.l %d6,%d0
     move.l %d6,%d1
-    bsr .Lmul
+    FMUL
     move.l %d0,92(%a6)
     move.l %d6,%d1
-    bsr .Lmul
+    FMUL
     move.l 92(%a6),%d1
     sub.l %d0,%d1
     add.l %d1,%d1
     add.l 92(%a6),%d1
     move.l 84(%a6),%d0
     sub.l 80(%a6),%d0
-    bsr .Lmul
+    FMUL
     add.l 80(%a6),%d0
 .Ltone:
     move.l 20(%a4),%d1
-    bsr .Lmul
+    FMUL
     add.l %d0,%d0
     move.l %d0,92(%a6)
     add.l 12(%a4),%d0
     move.l %d0,96(%a6)
     move.l 16(%a4),%d1
-    bsr .Lmul
-    move.l %d0,120(%a6)
+    mac.l %d0,%d1,%acc0
     move.l 92(%a6),%d0
     move.l cf_constants+8,%d1
-    bsr .Lmul
-    move.l 120(%a6),%d1
+    mac.l %d0,%d1,%acc1
+    movclr.l %acc0,%d1
+    movclr.l %acc1,%d0
     sub.l %d0,%d1
     move.l %d1,12(%a4)
     move.l 96(%a6),%d0
@@ -170,6 +244,8 @@ x0x_field808:
 .Lexpired:
     clr.l (%a5)+
 .Lnext:
+    move.l #4473924,%d0
+    add.l %d0,124(%a6)
     subq.l #1,76(%a6)
     bne .Lsample
     bra .Lfinish
@@ -199,17 +275,14 @@ x0x_field808:
     move.l 72(%a6),%d0
     move.l %d0,%macsr
     movem.l (%sp),%d2-%d7/%a2-%a6
-    lea 128(%sp),%sp
+    lea 256(%sp),%sp
     rts
 
 /* Fractional EMAC multiplication: two nearest-even narrowing steps. */
 .globl x0x_cf_mul
 x0x_cf_mul:
 .Lmul:
-    moveq #0,%d2
-    move.l %d2,%acc0
-    mac.l %d0,%d1,%acc0
-    movclr.l %acc0,%d0
+    FMUL
     rts
 .globl x0x_cf_dot
 x0x_cf_dot:
@@ -227,14 +300,15 @@ x0x_cf_dot:
 .globl x0x_cf_horner
 x0x_cf_horner:
 .Lhorner:
-    move.l (%a0)+,%d0
-    moveq #3,%d3
-.Lhorner_loop:
     move.l %d6,%d1
-    bsr .Lmul
+    move.l (%a0)+,%d0
+    FMUL
     add.l (%a0)+,%d0
-    subq.l #1,%d3
-    bne .Lhorner_loop
+    FMUL
+    add.l (%a0)+,%d0
+    FMUL
+    add.l (%a0)+,%d0
+    moveq #0,%d3
     rts
 /* Exact floor((numerator<<31)/denominator), without a 64-bit DIV opcode. */
 .globl x0x_cf_fraction
@@ -275,11 +349,11 @@ x0x_cf_sine:
     lsl.l #8,%d2
     lsl.l #2,%d2
     move.l %d2,%d1
-    bsr .Lmul
+    FMUL
     add.l %d4,%d0
     rts
 .Lprepare:
-    move.l 148(%a6),%d0
+    move.l 276(%a6),%d0
     move.l %d0,%d1
     andi.l #255,%d1
     lsr.l #8,%d0
@@ -322,19 +396,7 @@ x0x_cf_sine:
     move.l %d0,(%a3)+
     subq.l #1,%d7
     bne .Lweights
-    lea cf_body,%a2
-    lea 208(%a4),%a3
-    move.l #300,%d7
-.Lcombine:
-    movea.l %a2,%a0
-    lea 28(%a4),%a1
-    moveq #8,%d3
-    bsr .Ldot
-    movea.l %a0,%a2
-    move.l %d0,(%a3)+
-    subq.l #1,%d7
-    bne .Lcombine
-    move.l 144(%a6),%d0
+    move.l 272(%a6),%d0
     cmpi.l #256,%d0
     blo .Llow_tone
     move.l %d0,%d6
@@ -371,7 +433,7 @@ x0x_cf_sine:
     sub.l %d0,%d1
     move.l %d1,%d0
     move.l cf_constants+12,%d1
-    bsr .Lmul
+    FMUL
     move.l %d0,20(%a4)
     clr.l (%a4)
     clr.l 4(%a4)
@@ -388,9 +450,35 @@ x0x_cf_sine:
     bne .Linvalidate
     rts
 
+.Lcombine:
+    movea.l %a2,%a0
+    lea 28(%a4),%a1
+    moveq #8,%d3
+    bsr .Ldot
+    movea.l %a0,%a2
+    move.l %d0,(%a3)+
+    subq.l #1,%d7
+    bne .Lcombine
+    rts
+
 /* Cache convex Bezier values at a segment change, then exact integer power
  * coefficients. D0=group; returns one/two Q26 values in D0/D1. */
 .Lenvelope:
+    move.l %d0,%d7
+    moveq #20,%d1
+    mulu.l %d1,%d7
+    lea 152(%a6),%a2
+    adda.l %d7,%a2
+    move.l %a2,%d7
+    move.l (%a4),%d1
+    cmp.l (%a2),%d1
+    bge .Lenvelope_lookup
+    move.l 4(%a2),%d6
+    move.l 8(%a2),%d1
+    add.l %d1,4(%a2)
+    movea.l 12(%a2),%a0
+    bra .Lenvelope_evaluate
+.Lenvelope_lookup:
     moveq #28,%d1
     mulu.l %d1,%d0
     lea cf_groups,%a2
@@ -431,6 +519,20 @@ x0x_cf_sine:
     move.l %d0,96(%a6)
     move.l 16(%a2),%d0
     move.l %d0,116(%a6)
+    cmpi.l #1,%d0
+    bne .Lcache_channel
+    move.l 4(%a3),%d0
+    sub.l (%a3),%d0
+    cmpi.l #1,%d0
+    bne .Lcache_channel
+    /* Integer samples at one-sample knots only use the first Bezier value. */
+    lea 12(%a3),%a0
+    movea.l 92(%a6),%a1
+    moveq #4,%d3
+    bsr .Ldot
+    movea.l 96(%a6),%a0
+    move.l %d0,12(%a0)
+    rts
 .Lcache_channel:
     moveq #0,%d5
 .Lbezier:
@@ -480,22 +582,41 @@ x0x_cf_sine:
     subq.l #1,116(%a6)
     bne .Lcache_channel
 .Lcached:
+    movea.l %d7,%a0
+    move.l 4(%a3),(%a0)
+    move.l 8(%a3),%d0
+    move.l %d0,8(%a0)
     move.l (%a4),%d6
     sub.l (%a3),%d6
-    move.l 8(%a3),%d0
     mulu.l %d0,%d6
+    move.l %d6,%d1
+    add.l %d0,%d1
+    move.l %d1,4(%a0)
     move.l 24(%a2),%d0
-    movea.l %a4,%a0
-    adda.l %d0,%a0
-    bsr .Lhorner
-    move.l %d0,120(%a6)
-    moveq #0,%d1
+    add.l %a4,%d0
+    move.l %d0,12(%a0)
+    move.l 16(%a2),16(%a0)
+    movea.l %a0,%a2
+    movea.l %d0,%a0
+.Lenvelope_evaluate:
     moveq #1,%d0
     cmp.l 16(%a2),%d0
-    beq .Lenvelope_done
+    beq .Lenvelope_single
+    /* Independent sin/cos amplitude cubics hide each other's EMAC latency. */
+    move.l (%a0),%d0
+    move.l 16(%a0),%d4
+    .irp at,4,8,12
+    mac.l %d0,%d6,%acc0
+    mac.l %d4,%d6,%acc1
+    movclr.l %acc0,%d0
+    movclr.l %acc1,%d4
+    add.l \at(%a0),%d0
+    add.l 16+\at(%a0),%d4
+    .endr
+    move.l %d4,%d1
+    rts
+.Lenvelope_single:
     bsr .Lhorner
-    move.l %d0,%d1
-.Lenvelope_done:
-    move.l 120(%a6),%d0
+    moveq #0,%d1
     rts
 .size x0x_field808,.-x0x_field808

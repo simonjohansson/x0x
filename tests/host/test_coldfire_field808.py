@@ -37,6 +37,7 @@ class ColdFireFieldTests(unittest.TestCase):
             for block in range(96):
                 self.assertEqual(actual.call(tone,decay,block==0),reference.call(tone,decay,block==0))
                 self.assertEqual(bytes(actual.uc.mem_read(actual.STATES,dsp.WORDS*4)),struct.pack('>352i',*reference.state))
+            self.assertLess(actual.maximum_instructions,17000)  # Work bound, not device cycles.
             actual.check_tables()
 
     def test_latched_controls_restarts_slots_and_silence(self):

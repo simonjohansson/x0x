@@ -60,37 +60,7 @@
         "stock_verify": "pass: SysEx shape/counters/checksums, container, protected stock ranges and in-place depack",
         "hmac": "not applicable"
       }
-    },
-    {
-      "device": "digitone-mk2",
-      "name": "Digitone II",
-      "version": "1.12",
-      "verified_latest_at_utc": "2026-10-26T15:40:53+00:00",
-      "support_url": "https://www.elektron.se/support-downloads/digitone-ii",
-      "download_url": "https://www.elektron.se/wp-content/uploads/2026/10/Digitone_II_OS1.12_dist.zip",
-      "resolved_download_url": "https://www.elektron.se/wp-content/uploads/2026/10/Digitone_II_OS1.12_dist.zip",
-      "archive": {
-        "path": "Digitone_II_OS1.12_dist.zip",
-        "bytes": 1941247,
-        "sha256": "25213a73e1d45757fb5e38e7cd2aa4cfaaca17c68b9c30bd6e280d38e5456859"
-      },
-      "image": {
-        "path": "Digitone_II_OS1.12.syx",
-        "archive_member": "Digitone_II_OS1.12.syx",
-        "bytes": 2390304,
-        "sha256": "7e5b8a733d4ab1fdf7e5d22757f7d8eddaa3cbf71d0858874a791844c02ceb35"
-      },
-      "container": "ELE3 SysEx",
-      "validation": {
-        "archive_crc": "pass",
-        "sdk_device": "digitone-mk2",
-        "sdk_release": "1.12",
-        "stock_sha256": "matches pinned release profile",
-        "main_identity": "matches pinned release hash and length",
-        "stock_verify": "pass: SysEx shape/counters/checksums, container, protected stock ranges and in-place depack",
-        "hmac": "verified"
-      }
     }
   ],
-  "elekloader_revision": "3ce40f6faaf87166c4a34ad1f6f48bafc3085991"
+  "elekloader_revision": "934ad44a2a78c0de01b6183b52a89f1669c5c0e5"
 }

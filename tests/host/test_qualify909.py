@@ -18,7 +18,7 @@ class QualificationTests(unittest.TestCase):
             wav, png = folder/'audio.wav', folder/'corners.png'
             wav.write_bytes(b'complete audio')
             png.write_bytes(b'complete picture')
-            report = dict(status='passed', target='sharc', model_sha256=qualify909.field909.MODEL_SHA,
+            report = dict(status='passed', target='sharc', model_sha256=qualify909.model_sha('sharc'),
                           test_settings=721, test_events=724, inputs_sha256=qualify909.input_hashes(),
                           rendered_wav=str(wav), rendered_wav_sha256=hashlib.sha256(wav.read_bytes()).hexdigest(),
                           corners_png=str(png), corners_png_sha256=hashlib.sha256(png.read_bytes()).hexdigest())

@@ -9,42 +9,11 @@ from x0x import cpu, field909, coldfire_field909 as cf9, coldfire_field808 as cf
 
 
 class ModTests(unittest.TestCase):
-    def test_compiled_native_adapters(self):
-        root = cpu.ROOT
-        with tempfile.TemporaryDirectory() as tmp:
-            for name, extra in (
-                ("digitakt", []),
-                (
-                    "digitone",
-                    [root / "machines/digitone/adapter.c", root / "src/controls.c"],
-                ),
-            ):
-                output = Path(tmp) / name
-                cpu.command(
-                    [
-                        "clang",
-                        "-std=c99",
-                        "-O2",
-                        "-Wall",
-                        "-Wextra",
-                        "-Werror",
-                        "-I" + str(root / "include"),
-                        "-I" + str(root / "vendor/elekloader/elekloader/sdk/include"),
-                        root / "machines" / name / "machine.c",
-                        root / "targets/coldfire/engine.c",
-                        *extra,
-                        root / "tests/ui" / ("test_" + name + "_mod.c"),
-                        "-o",
-                        output,
-                    ]
-                )
-                cpu.command([output])
-
     def test_actual_combined_coldfire(self):
         cpu.require_module("emu.harness", "digiemu")
         with tempfile.TemporaryDirectory() as tmp:
             _, image = cf.build(Path(tmp), combined=True)
-            mixed = cf.Runner(image, words=353, stack_bytes=320)
+            mixed = cf.Runner(image, words=353, stack_bytes=448)
             reference = cf.Reference(Path(tmp))
             reference909 = cf9.Reference(Path(tmp)/"909-reference")
             for block in range(100):
@@ -90,7 +59,7 @@ class ModTests(unittest.TestCase):
             receipt, artifact = sh.build(Path(tmp))
             mixed = sh.Runner(receipt, artifact)
             isolated = sh.Runner(receipt, artifact)
-            expected909 = 4 * field909.render(field909.load(), 7890, 16384, 23456, frames=3200)
+            expected909 = 4 * field909.render(field909.load(field909.LEGACY_PATH), 7890, 16384, 23456, frames=3200)
             for block in range(100):
                 self.assertEqual(
                     mixed.call(

@@ -3,6 +3,79 @@
  * Frame: saved registers 0..43, saved EMAC 44..75, scratch 76..191.
  * All three controls latch on START; audio arithmetic is entirely ASM.
  */
+/* d0 = d0*d1, fractional and rounded as x0x_cf_mul; ACC0 is zero between products. */
+.macro FMUL9
+    mac.l %d0,%d1,%acc0
+    movclr.l %acc0,%d0
+    moveq #0,%d2
+.endm
+/* d0 = d0*d1 as FMUL9, leaving d2 alone. */
+.macro MAC9
+    mac.l %d0,%d1,%acc0
+    movclr.l %acc0,%d0
+.endm
+/* x0x_cf_horner inline: d0 = cubic at d6 from (a0)+; d1 = d6. */
+.macro HORNER9
+    move.l %d6,%d1
+    move.l (%a0)+,%d0
+    MAC9
+    add.l (%a0)+,%d0
+    MAC9
+    add.l (%a0)+,%d0
+    MAC9
+    add.l (%a0)+,%d0
+.endm
+/* x0x_cf_sine inline with the table base in a1: d0 = sin(d0); clobbers d1, d2, d4. */
+.macro SINE9
+    move.l %d0,%d1
+    moveq #19,%d2
+    lsr.l %d2,%d0
+    andi.l #-4,%d0
+    move.l (%a1,%d0.l),%d4
+    move.l 4(%a1,%d0.l),%d0
+    sub.l %d4,%d0
+    andi.l #0x1fffff,%d1
+    moveq #10,%d2
+    lsl.l %d2,%d1
+    MAC9
+    add.l %d4,%d0
+.endm
+/* Harmonic h's sin and cos amplitude cubics at d6, side by side on ACC0/ACC1: d0, d4.
+ * a0 points at the pair (A at 0..12, B at 16..28) and is left there. */
+.macro PAIR9
+    move.l (%a0),%d0
+    move.l 16(%a0),%d4
+    .irp at,4,8,12
+    mac.l %d0,%d6,%acc0
+    mac.l %d4,%d6,%acc1
+    movclr.l %acc0,%d0
+    movclr.l %acc1,%d4
+    add.l \at(%a0),%d0
+    add.l 16+\at(%a0),%d4
+    .endr
+.endm
+/* One Clenshaw step down from harmonic k+1 to k, c = cos(phase) in d3:
+ *   b_k = A_k + 2c b_(k+1) - b_(k+2) (d7, a1)   d_k = B_k + 2c d_(k+1) - d_(k+2) (a2, a3)
+ * The 2c products start on ACC2/ACC3 before the amplitude cubics, which hide their latency. */
+.macro CLENSHAW9
+    move.l %a2,%d1
+    mac.l %d3,%d7,%acc2
+    mac.l %d3,%d1,%acc3
+    PAIR9
+    lea -32(%a0),%a0
+    movclr.l %acc2,%d1
+    add.l %d1,%d1
+    add.l %d1,%d0
+    sub.l %a1,%d0
+    movea.l %d7,%a1
+    move.l %d0,%d7
+    movclr.l %acc3,%d1
+    add.l %d1,%d1
+    add.l %d1,%d4
+    sub.l %a3,%d4
+    movea.l %a2,%a3
+    movea.l %d4,%a2
+.endm
 .text
 .globl x0x_field909
 .type x0x_field909,@function
@@ -30,6 +103,11 @@ x0x_field909:
     move.l %d0,68(%a6)
     move.l #0xb0,%d0
     move.l %d0,%macsr
+    moveq #0,%d0
+    move.l %d0,%acc0
+    move.l %d0,%acc1
+    move.l %d0,%acc2
+    move.l %d0,%acc3
     movea.l 200(%a6),%a5
     move.l %a5,%d0
     beq .Lfinish909
@@ -55,6 +133,9 @@ x0x_field909:
     move.l 244(%a4),%d0
     cmpi.l #2,%d0
     bne .Lsilent909
+    bsr .Lprefetch909
+    moveq #-1,%d0
+    move.l %d0,128(%a6)
     moveq #32,%d0
     move.l %d0,76(%a6)
 .Lsample909:
@@ -70,7 +151,7 @@ x0x_field909:
 .Lcached909:
     move.l 20(%a4),%d0
     move.l 12(%a4),%d1
-    bsr x0x_cf_mul
+    FMUL9
     lsl.l #4,%d0
     move.l 4(%a4),%d1
     add.l 24(%a4),%d1
@@ -81,38 +162,39 @@ x0x_field909:
     move.l 120(%a4),%d0
     mulu.l %d0,%d6
     lea 256(%a4),%a0
-    bsr x0x_cf_horner
-    move.l %d0,140(%a4)
-    movea.l %a0,%a2
-    moveq #1,%d5
-.Lharmonic909:
-    movea.l %a2,%a0
-    bsr x0x_cf_horner
-    movea.l %a0,%a2
-    move.l %d0,96(%a6)
+    HORNER9
+    move.l %d0,88(%a6)
+    /* Harmonics 1..7 by Clenshaw's recurrence from one sin/cos lookup:
+     * sum A_h sin(h ph) = b_1 sin(ph), sum B_h cos(h ph) = d_1 cos(ph) - d_2. */
+    lea cf_sine,%a1
     move.l 124(%a4),%d0
-    mulu.l %d5,%d0
-    bsr x0x_cf_sine
-    move.l %d0,%d1
-    move.l 96(%a6),%d0
-    bsr x0x_cf_mul
-    add.l %d0,140(%a4)
-    movea.l %a2,%a0
-    bsr x0x_cf_horner
-    movea.l %a0,%a2
-    move.l %d0,96(%a6)
+    SINE9
+    move.l %d0,%d5
     move.l 124(%a4),%d0
-    mulu.l %d5,%d0
     addi.l #0x40000000,%d0
-    bsr x0x_cf_sine
-    move.l %d0,%d1
-    move.l 96(%a6),%d0
-    bsr x0x_cf_mul
-    add.l %d0,140(%a4)
-    addq.l #1,%d5
-    cmpi.l #6,%d5
-    blt .Lharmonic909
-    move.l 140(%a4),%d0
+    SINE9
+    move.l %d0,%d3
+    lea 464(%a4),%a0
+    PAIR9
+    lea -32(%a0),%a0
+    move.l %d0,%d7
+    movea.l %d4,%a2
+    suba.l %a1,%a1
+    suba.l %a3,%a3
+    .rept 6
+    CLENSHAW9
+    .endr
+    move.l %d7,%d0
+    move.l %d5,%d1
+    mac.l %d0,%d1,%acc2
+    move.l %a2,%d0
+    move.l %d3,%d1
+    mac.l %d0,%d1,%acc3
+    movclr.l %acc2,%d0
+    movclr.l %acc3,%d1
+    add.l %d1,%d0
+    sub.l %a3,%d0
+    add.l 88(%a6),%d0
     add.l %d0,%d0
     move.l %d0,140(%a4)
 .Lprefix909:
@@ -127,7 +209,7 @@ x0x_field909:
     bsr .Lfade909
     move.l %d0,%d1
     move.l 80(%a6),%d0
-    bsr x0x_cf_mul
+    FMUL9
     move.l %d0,80(%a6)
     move.l (%a4),%d0
     subi.l #1056,%d0
@@ -135,7 +217,7 @@ x0x_field909:
     move.l #0x7fffffff,%d1
     sub.l %d0,%d1
     move.l 144(%a4),%d0
-    bsr x0x_cf_mul
+    FMUL9
     add.l 80(%a6),%d0
     bra .Loutput909
 .Lbody_output909:
@@ -156,7 +238,7 @@ x0x_field909:
     move.l %d0,(%a5)+
     move.l 12(%a4),%d0
     move.l 16(%a4),%d1
-    bsr x0x_cf_mul
+    FMUL9
     move.l 12(%a4),%d1
     sub.l %d0,%d1
     move.l %d1,12(%a4)
@@ -269,6 +351,8 @@ x0x_field909:
     move.l %d0,12(%a4)
     moveq #-1,%d0
     move.l %d0,28(%a4)
+    move.l %d0,736(%a4)
+    clr.l 740(%a4)
     moveq #2,%d0
     move.l %d0,244(%a4)
     move.l 100(%a6),%d0
@@ -348,8 +432,24 @@ x0x_field909:
     lea cf9_inverse,%a0
     adda.l %d0,%a0
     move.l (%a0),120(%a4)
+    cmp.l 736(%a4),%d4
+    bne .Lcache_full909
+    moveq #15,%d0
+    cmp.l 740(%a4),%d0
+    bne .Lcache_full909
+    lea 496(%a4),%a0
+    lea 256(%a4),%a1
+    moveq #60,%d3
+.Lcache_copy909:
+    move.l (%a0)+,%d0
+    move.l %d0,(%a1)+
+    subq.l #1,%d3
+    bne .Lcache_copy909
+    rts
+.Lcache_full909:
     lea 256(%a4),%a2
     moveq #0,%d5
+    moveq #15,%d7
 .Lcache_channel909:
     lea 148(%a4),%a3
     moveq #0,%d6
@@ -397,8 +497,55 @@ x0x_field909:
     cmpi.l #4,%d6
     blt .Lcache_degree909
     addq.l #1,%d5
-    cmpi.l #11,%d5
+    cmp.l %d7,%d5
     blt .Lcache_channel909
+    rts
+
+/* Prepare 3/6/6 of the next segment's fifteen channels per callback. */
+.Lprefetch909:
+    move.l (%a4),%d0
+    cmpi.l #96000,%d0
+    bge .Lprefetch_done909
+    move.l 28(%a4),%d4
+    cmpi.l #1,%d4
+    bge .Lprefetch_next909
+    moveq #0,%d4
+.Lprefetch_next909:
+    addq.l #1,%d4
+.Lprefetch_target909:
+    cmpi.l #27,%d4
+    bge .Lprefetch_done909
+    move.l %d4,%d1
+    lsl.l #2,%d1
+    lea cf9_frames,%a0
+    addi.l #96,%d0
+    cmp.l (%a0,%d1.l),%d0
+    blt .Lprefetch_done909
+    cmp.l 736(%a4),%d4
+    beq .Lprefetch_continue909
+    move.l %d4,736(%a4)
+    clr.l 740(%a4)
+.Lprefetch_continue909:
+    move.l 740(%a4),%d5
+    cmpi.l #15,%d5
+    bge .Lprefetch_done909
+    move.l %d5,%d7
+    addq.l #6,%d7
+    tst.l %d5
+    bne .Lprefetch_last909
+    subq.l #3,%d7
+.Lprefetch_last909:
+    cmpi.l #15,%d7
+    ble .Lprefetch_count909
+    moveq #15,%d7
+.Lprefetch_count909:
+    move.l %d5,%d0
+    lsl.l #4,%d0
+    lea 496(%a4),%a2
+    adda.l %d0,%a2
+    bsr .Lcache_channel909
+    move.l %d7,740(%a4)
+.Lprefetch_done909:
     rts
 
 .Lonset909:
@@ -414,6 +561,9 @@ x0x_field909:
     lsr.l #2,%d0
     addi.l #320,%d0
 .Lonset_node909:
+    cmp.l 128(%a6),%d0
+    beq .Lonset_cached909
+    move.l %d0,128(%a6)
     moveq #48,%d1
     mulu.l %d1,%d0
     lea cf9_onset,%a0
@@ -421,14 +571,24 @@ x0x_field909:
     lea 64(%a4),%a1
     moveq #12,%d3
     bsr x0x_cf_dot
-    move.l %d0,%d4
+    move.l %d0,132(%a6)
+    tst.l %d6
+    bne .Lonset_second909
+    move.l (%a4),%d1
+    cmpi.l #320,%d1
+    blt .Lonset_return909
+.Lonset_second909:
     lea 64(%a4),%a1
     moveq #12,%d3
     bsr x0x_cf_dot
-    sub.l %d4,%d0
+    move.l %d0,136(%a6)
+.Lonset_cached909:
+    move.l 136(%a6),%d0
+    sub.l 132(%a6),%d0
     move.l %d6,%d1
-    bsr x0x_cf_mul
-    add.l %d4,%d0
+    FMUL9
+    add.l 132(%a6),%d0
+.Lonset_return909:
     rts
 .Lfade909:
     tst.l %d0
@@ -439,10 +599,10 @@ x0x_field909:
     mulu.l %d1,%d0
     move.l %d0,%d6
     move.l %d0,%d1
-    bsr x0x_cf_mul
+    FMUL9
     move.l %d0,%d4
     move.l %d6,%d1
-    bsr x0x_cf_mul
+    FMUL9
     move.l %d4,%d1
     sub.l %d0,%d1
     add.l %d1,%d1

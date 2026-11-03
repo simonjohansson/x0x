@@ -37,7 +37,6 @@ static void prepare(int32_t *s,uint32_t tone,uint32_t decay) {
     unsigned segment=n/65280;if(segment>15)segment=15;
     int32_t u=fraction(n-segment*65280,65280);
     for(int k=0;k<8;++k)s[7+k]=horner(cf_control+32*segment+4*k,u);
-    for(int k=0;k<300;++k)s[52+k]=dot(cf_body+8*k,s+7,8);
     if(tone<256) {
         unsigned j=0;while(j<8 && tone>=(unsigned)cf_low_break[j+1])++j;
         s[4]=horner(cf_low+4*j,fraction(tone-cf_low_break[j],cf_low_break[j+1]-cf_low_break[j]));
@@ -52,6 +51,11 @@ static void envelope(int32_t *s,int g,int32_t *out) {
     while(j<group->count-1 && s[0]>=group->segments[19*j+1])++j;
     const int32_t *seg=group->segments+19*j;
     if(j!=s[group->index/4]) {
+        if(group->channels==1 && seg[1]-seg[0]==1) {
+            out[0]=s[group->cache/4+3]=dot(seg+3,s+group->coefficient/4+j,4);
+            s[group->index/4]=j;
+            return;
+        }
         for(int c=0;c<group->channels;++c) {
             const int32_t *co=s+(group->coefficient+c*group->stride)/4+j;
             int32_t b[4];for(int k=0;k<4;++k)b[k]=dot(seg+3+4*k,co,4);
@@ -70,17 +74,24 @@ void cf_reference(int32_t *s,int32_t *output,uint32_t start,uint32_t tone,uint32
     if(!s || start>1 || tone>32512 || decay>32512 || model>32512) {memset(output,0,128);return;}
     if(start) {if(model>=16384)s[6]=2;else prepare(s,tone,decay);}
     if(s[6]!=1) {memset(output,0,128);return;}
+    if(s[0]<192) {
+        int first=s[0]/32*50;
+        for(int k=first;k<first+50;++k)s[52+k]=dot(cf_body+8*k,s+7,8);
+    }
     for(int i=0;i<32;++i) {
         if(s[0]>=264000) {output[i]=0;continue;}
         int32_t onset=0,body=0,v[2];
         if(s[0]<1440) {envelope(s,0,v);onset=v[0];}
         uint32_t phase=(uint32_t)s[1];
         if(s[0]>=960) {
-            for(int h=1;h<=3;++h) {
+            int32_t sn=sine(phase),cs=sine(phase+0x40000000u),b1=0,b2=0,d1=0,d2=0;
+            for(int h=3;h>=1;--h) {
                 envelope(s,h,v);
-                int32_t part=checked((int64_t)mul(v[0],sine(phase*h))+mul(v[1],sine(phase*h+0x40000000u)));
-                body=checked((int64_t)body+part);
+                int32_t b=checked((int64_t)v[0]+checked((int64_t)mul(cs,b1)*2)-b2);
+                int32_t d=checked((int64_t)v[1]+checked((int64_t)mul(cs,d1)*2)-d2);
+                b2=b1;b1=b;d2=d1;d1=d;
             }
+            body=checked((int64_t)mul(b1,sn)+mul(d1,cs)-d2);
             envelope(s,4,v);body=checked((int64_t)body+v[0]);
         }
         int32_t x;

@@ -52,10 +52,6 @@ run = 'mise run python -- -m x0x.build dt'
 description = "Build the normal combined dn x0x mod"
 run = 'mise run python -- -m x0x.build dn'
 
-[tasks."firmware:dn2"]
-description = "Build the normal combined dn2 x0x mod"
-run = 'mise run python -- -m x0x.build dn2'
-
 [tasks."test:dt:mod"]
 description = "Bounded native-panel smoke of the combined dt package"
 run = 'mise run python -- -m x0x.mod_smoke dt'
