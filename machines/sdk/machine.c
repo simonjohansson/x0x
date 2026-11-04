@@ -33,6 +33,7 @@ static void present(const struct elek_ui_context *ctx, struct elek_ui_presentati
 }
 
 static struct x0x_voice voices[ELEK_VOICES_MAX];
+static uint16_t blocks[ELEK_VOICES_MAX], quiet[ELEK_VOICES_MAX];
 
 static void render(const struct elek_ui_context *ctx, const struct elek_voice *v, int32_t *out)
 {
@@ -46,8 +47,25 @@ static void render(const struct elek_ui_context *ctx, const struct elek_voice *v
         (uint32_t)ctx->knob[MODEL]->raw_value, (uint32_t)ctx->knob[ATTACK]->raw_value);
     /* +6 dB for both models: the 909 then peaks near full scale (0.50 before) and the 808 (0.32)
      * matches its loudness at the default controls. Clamped so a louder setting cannot wrap. */
-    for (int i = 0; i < ELEK_VOICE_FRAMES; ++i)
-        out[i] = out[i] > INT32_MAX / 2 ? INT32_MAX : out[i] < -(INT32_MAX / 2) ? -INT32_MAX : out[i] * 2;
+    int32_t peak = 0;
+    for (int i = 0; i < ELEK_VOICE_FRAMES; ++i) {
+        int32_t s = out[i];
+        int32_t magnitude = s < 0 ? ~s : s;                  /* ~s: no overflow at INT32_MIN */
+        peak = magnitude > peak ? magnitude : peak;
+        out[i] = s > INT32_MAX / 2 ? INT32_MAX : s < -(INT32_MAX / 2) ? -INT32_MAX : s * 2;
+    }
+    /* Stop synthesizing a tail once it is inaudible: after the 909 onset (block 36), 40 blocks in
+     * a row (27 ms, longer than a 52 Hz cycle) below -90 dBFS of engine output. The next trig
+     * restarts the voice. */
+    if (v->fresh)
+        blocks[v->voice] = quiet[v->voice] = 0;
+    if (++blocks[v->voice] > 36) {
+        quiet[v->voice] = peak < 67909 ? quiet[v->voice] + 1 : 0; /* 2^31 * 10^(-90/20): -90 dBFS */
+        if (quiet[v->voice] >= 40)
+            voices[v->voice].selected = 0;
+        if (blocks[v->voice] > 60000)
+            blocks[v->voice] = 37;                                /* stay past the onset, no wrap */
+    }
 }
 
 static const struct elek_machine machine = {
